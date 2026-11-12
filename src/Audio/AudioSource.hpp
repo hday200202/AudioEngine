@@ -7,12 +7,7 @@
 
 #include <miniaudio.h>
 
-
-/*
-    SampleFrame:
-    - A single sample pair for left and right channels
-*/
-struct SampleFrame { float left = 0.f; float right = 0.f; };
+#include "Samples.hpp"
 
 
 /*
