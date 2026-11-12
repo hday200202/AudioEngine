@@ -7,13 +7,23 @@
 
 #include <miniaudio.h>
 
+
+/*
+    SampleFrame:
+    - A single sample pair for left and right channels
+*/
 struct SampleFrame { float left = 0.f; float right = 0.f; };
 
+
+/*
+    AudioSource:
+    - A window into audio data in memory
+*/
 class AudioSource {
 public:
     AudioSource() = delete;
-    AudioSource(AudioSource&) = delete;
-    AudioSource(AudioSource&&) = delete;
+    AudioSource(const AudioSource&) = delete;
+    AudioSource(const AudioSource&&) = delete;
 
 
     /*
@@ -29,7 +39,7 @@ public:
             sampleRate
         );
 
-        uint64_t size; void* pcm;
+        uint64_t size = 0; void* pcm = nullptr;
         ma_result result = ma_decode_file(
             filePath.c_str(), 
             &cfg, 
@@ -100,18 +110,19 @@ public:
             m_sampleRate = sampleRate;
             m_data.assign(data, data + size);
         }
-
-        std::cerr
-            << __func__
-            << ": Can not assign a sample rate of 0 to an AudioSource."
-            <<
-        std::endl;
+        else {
+            std::cerr
+                << __func__
+                << ": Can not assign a sample rate of 0 to an AudioSource."
+                <<
+            std::endl;
+        }
     }
 
 
     /*
         getSize():
-        - returns the total number of samples (len(data) / channels)
+        - returns the total number of sample frames
     */
     uint64_t getSize() const { return m_data.size(); }
 
@@ -120,7 +131,7 @@ public:
     uint32_t getSampleRate() const { return m_sampleRate; }
 
 private:
-    std::vector<SampleFrame> m_data;
-    static constexpr uint32_t m_channels = 2;
     uint32_t m_sampleRate = 48000;
+    static constexpr uint32_t m_channels = 2;
+    std::vector<SampleFrame> m_data;
 };
