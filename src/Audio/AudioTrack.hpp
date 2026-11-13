@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include "Track.hpp"
 #include "AudioClip.hpp"
 
@@ -50,6 +52,7 @@ public:
 
 
     bool moveClip(Clip* clip, const int64_t offset) override {
+        if (!ownsClip(clip)) return false;
         uint64_t newStart = clip->getStart();
         if (offset < 0) {
             const uint64_t distance = uint64_t(-(offset + 1)) + 1;
@@ -65,6 +68,7 @@ public:
 
 
     bool resizeClipStart(Clip* clip, const int64_t amount) override {
+        if (!ownsClip(clip)) return false;
         if (amount > 0) {
             const uint64_t distance = uint64_t(amount);
             const uint64_t length = clip->getEnd() - clip->getStart();
@@ -93,6 +97,7 @@ public:
 
 
     bool resizeClipEnd(Clip* clip, const int64_t amount) override {
+        if (!ownsClip(clip)) return false;
         uint64_t newEnd = clip->getEnd();
 
         if (amount < 0) {
@@ -137,6 +142,8 @@ public:
             }
         }
     }
+
+    TrackType getType() const override { return TrackType::AUDIO; }
 
 private:
     std::vector<AudioClip*> m_clips;
@@ -210,4 +217,7 @@ private:
             }
         }
     }
+
+    bool ownsClip(const Clip* clip) 
+    { return std::find(m_clips.begin(), m_clips.end(), clip) != m_clips.end(); }
 };

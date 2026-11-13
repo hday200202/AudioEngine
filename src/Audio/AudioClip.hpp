@@ -85,8 +85,10 @@ public:
         - get the remaining sample count from the playhead until either the end of the clip or audio source whichever
           comes first.
         - returns 0 if the playhead is before the start of the clip, or after the end of the clip or audio source
+        - returns 0 if the offset is at or past the end of the audio source (the clip is entirely silent)
     */
     uint64_t getRemainingSamples(const uint64_t playhead) const {
+        if (m_offset >= m_source->getSize()) return 0;
         uint64_t minimum = std::min(m_end, m_start + m_source->getSize() - m_offset);
         if (playhead < m_start || playhead >= minimum) return 0;
         return minimum - playhead;
@@ -97,8 +99,14 @@ public:
 private:
     AudioSource*    m_source    = nullptr;
 
-    void setOffset(const uint64_t offset) override 
-    { m_offset = offset < m_source->getSize() ? offset : m_offset; }
+    /*
+        setOffset(offset):
+        - the offset may be at or past the end of the audio source; the clip
+          is then silent (see getRemainingSamples), and trimming the start
+          back out restores the audio at its original timeline position
+    */
+    void setOffset(const uint64_t offset) override
+    { m_offset = offset; }
 
     friend class AudioTrack;
 };

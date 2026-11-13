@@ -39,5 +39,4 @@ struct SampleBuffer {
     SampleFrame* samples = nullptr; 
     uint64_t size = 0; 
     uint64_t playhead = 0;
-    uint32_t sampleRate = 48000;
 };

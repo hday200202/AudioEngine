@@ -26,12 +26,12 @@ public:
         - instantiate an AudioSource with decoded audio data from a file
         - optional sampleRate param, leave it to use the audio file's config
     */
-    AudioSource(const std::string& filePath, uint32_t sampleRate = 0) {
+    AudioSource(const std::string& filePath) {
         ma_decoder_config cfg;
         cfg = ma_decoder_config_init(
             ma_format_f32, 
             m_channels, 
-            sampleRate
+            m_sampleRate
         );
 
         uint64_t size = 0; void* pcm = nullptr;
@@ -43,7 +43,6 @@ public:
         );
 
         if (result == MA_SUCCESS) {
-            m_sampleRate    = sampleRate    != 0 ? sampleRate   : cfg.sampleRate;
             const float* samples = (const float*)pcm;
             m_data.resize(size);
 
@@ -53,6 +52,8 @@ public:
                     samples[i * m_channels + 1]
                 };
             }
+
+            m_loaded = true;
         }
         else {
             std::cerr 
@@ -60,9 +61,7 @@ public:
                 << ": Could not decode file: " 
                 << filePath 
                 << 
-            std::endl;
-            
-            m_sampleRate = 0;
+            std::endl;            
         }
 
         ma_free(pcm, &cfg.allocationCallbacks);
@@ -98,21 +97,8 @@ public:
     */
     void setData(
         const SampleFrame* data, 
-        const uint64_t size,
-        const uint32_t sampleRate
-    ) {
-        if (sampleRate != 0) {
-            m_sampleRate = sampleRate;
-            m_data.assign(data, data + size);
-        }
-        else {
-            std::cerr
-                << __func__
-                << ": Can not assign a sample rate of 0 to an AudioSource."
-                <<
-            std::endl;
-        }
-    }
+        const uint64_t size
+    ) { m_data.assign(data, data + size); m_loaded = true; }
 
 
     /*
@@ -123,10 +109,18 @@ public:
 
 
     uint32_t getChannels() const { return m_channels; }
-    uint32_t getSampleRate() const { return m_sampleRate; }
+    static uint32_t getSampleRate() { return m_sampleRate; }
+
+    bool isLoaded() const { return m_loaded; }
 
 private:
-    uint32_t m_sampleRate = 48000;
+    static inline uint32_t m_sampleRate = 48000;
     static constexpr uint32_t m_channels = 2;
     std::vector<SampleFrame> m_data;
+
+    bool m_loaded = false;
+
+    static void setSampleRate(const uint32_t sampleRate) { m_sampleRate = sampleRate; }
+
+    friend class AudioEngine;
 };

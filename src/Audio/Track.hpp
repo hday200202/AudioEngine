@@ -7,6 +7,8 @@
 #include "Clip.hpp"
 #include "Samples.hpp"
 
+enum class TrackType { AUDIO, MIDI };
+
 class Track {
 public:
     Track() = default;
@@ -53,6 +55,8 @@ public:
     }
 
     virtual void render(const uint64_t playhead, uint64_t frameCount) = 0;
+
+    virtual TrackType getType() const = 0;
 
 protected:
     std::vector<SampleFrame> m_buffer;
