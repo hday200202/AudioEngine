@@ -21,7 +21,8 @@ struct SampleFrame {
 */
 struct ClipSamples { 
     const SampleFrame* samples = nullptr; 
-    uint64_t remaining = 0; 
+    uint64_t count = 0; 
+    uint64_t bufferOffset = 0;
 };
 
 

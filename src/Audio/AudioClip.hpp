@@ -54,10 +54,25 @@ public:
         fetchSamples(playhead):
         - playhead = where to start reading samples from
     */
-    const ClipSamples fetchSamples(const uint64_t playhead) const {
-        if (playhead < m_start || playhead >= m_end) return {};
-        uint64_t newOffset = (playhead - m_start) + m_offset;
-        return {m_source->getData(newOffset), getRemainingSamples(playhead)};
+    const ClipSamples fetchSamples(const uint64_t playhead, const uint64_t bufferSize) const {
+        const uint64_t readStart = std::max(playhead, m_start);
+        const uint64_t readEnd = std::min(playhead + bufferSize, m_end);
+
+        if (readStart >= readEnd) return {};
+
+        const uint64_t sourceOffset = m_offset + (readStart - m_start);
+        const uint64_t count = std::min(
+            readEnd - readStart, 
+            getRemainingSamples(readStart)
+        );
+
+        if (count == 0) return {};
+
+        return {
+            m_source->getData(sourceOffset),
+            count,
+            readStart - playhead
+        };
     }
 
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <vector>
 #include <string>
 
@@ -19,11 +20,9 @@ public:
     virtual Clip* getClipAt(const uint64_t position) const = 0;
     virtual std::vector<Clip*> getClipsInRange(const uint64_t start, const uint64_t end) const = 0;
 
-    virtual bool moveClip(const Clip* clip, const int64_t position) = 0;
-    virtual bool resizeClipStart(const Clip* clip, const int64_t amount) = 0;
-    virtual bool resizeClipEnd(const Clip* clip, const int64_t amount) = 0;
-
-    virtual void process(const SampleBuffer& buffer) = 0;
+    virtual bool moveClip(Clip* clip, const int64_t offset) = 0;
+    virtual bool resizeClipStart(Clip* clip, const int64_t amount) = 0;
+    virtual bool resizeClipEnd(Clip* clip, const int64_t amount) = 0;
 
     float getGain() const { return m_gain; }
     float getPan() const { return m_pan; }
@@ -39,6 +38,24 @@ public:
 
     const std::string& getName() const { return m_name; }
     void setName(const std::string& name) { m_name = name; }
+
+    void prepareBuffer(const uint64_t maxFrameCount) {
+        m_buffer.resize(maxFrameCount);
+    }
+
+    void mixInto(const SampleBuffer& buffer) {
+        if (isMuted()) return;
+
+        for (uint64_t i = 0; i < buffer.size; ++i) {
+            buffer.samples[i].left += m_buffer[i].left;
+            buffer.samples[i].right += m_buffer[i].right;
+        }
+    }
+
+    virtual void render(const uint64_t playhead, uint64_t frameCount) = 0;
+
+protected:
+    std::vector<SampleFrame> m_buffer;
 
 private:
     float m_gain = 1.f;
