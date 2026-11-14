@@ -1,9 +1,9 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Usage: ./build.sh [release | debug | rdbi]   (default: debug)
-set -euo pipefail
+set -eu
 
-mode="${1:-debug}"
-case "${mode,,}" in
+mode="$(printf '%s' "${1:-debug}" | tr '[:upper:]' '[:lower:]')"
+case "$mode" in
     release) build_type="Release" ;;
     debug)   build_type="Debug" ;;
     rdbi)    build_type="RelWithDebInfo" ;;
@@ -13,26 +13,28 @@ case "${mode,,}" in
         ;;
 esac
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-build_dir="$root/build/${mode,,}"
+root="$(cd "$(dirname "$0")" && pwd)"
+build_dir="$root/build/$mode"
 
-generator=()
-if command -v ninja >/dev/null 2>&1; then
-    generator=(-G Ninja)
+# Keep the generator of an existing build directory. Windows can use this
+# script through Git Bash or MSYS2; CMake otherwise chooses its native default.
+set --
+if [ ! -f "$build_dir/CMakeCache.txt" ] && command -v ninja >/dev/null 2>&1; then
+    set -- -G Ninja
 fi
 
 # Colours only when writing to a terminal, so redirected logs stay clean.
 red="" green="" reset=""
 if [ -t 1 ]; then
-    red=$'\033[1;31m' green=$'\033[1;32m' reset=$'\033[0m'
+    red="$(printf '\033[1;31m')" green="$(printf '\033[1;32m')" reset="$(printf '\033[0m')"
     # Ninja strips colour codes when it can't tell it's on a terminal
     # (e.g. Git Bash / MSYS2 mintty); this tells it to keep them.
     export CLICOLOR_FORCE=1
 fi
 
-if cmake -S "$root" -B "$build_dir" "${generator[@]}" \
+if cmake -S "$root" -B "$build_dir" "$@" \
         -DCMAKE_BUILD_TYPE="$build_type" \
-        -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$root/bin" \
+        '-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$<1:'"$root/bin"'>' \
     && cmake --build "$build_dir" --config "$build_type" --parallel
 then
     echo "${green}Built $build_type -> $root/bin${reset}"

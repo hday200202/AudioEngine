@@ -5,12 +5,20 @@
 #include "Track.hpp"
 #include "AudioClip.hpp"
 
+/*
+    AudioTrack:
+    - Owns and renders audio clips on the timeline
+*/
 class AudioTrack : public Track {
 public:
     AudioTrack() = default;
     ~AudioTrack() { for (auto* clip : m_clips) delete clip; m_clips.clear(); }
 
 
+    /*
+        addClip(clip):
+        - Add an audio clip and overwrite any overlapping clips
+    */
     bool addClip(Clip* clip) override {
         if (clip->getType() != ClipType::AUDIO) return false;
         if (getClipAt(clip->getStart()) == clip) return false;
@@ -20,11 +28,19 @@ public:
     }
 
 
+    /*
+        removeClip(clip):
+        - Detach a clip without deleting it
+    */
     void removeClip(const Clip* clip) override {
         m_clips.erase(std::remove(m_clips.begin(), m_clips.end(), clip), m_clips.end());
     }
 
 
+    /*
+        getClipAt(position):
+        - Find the clip at a timeline position
+    */
     Clip* getClipAt(const uint64_t position) const override {
         for (auto* clip : m_clips)
             if (clip->getStart() <= position && position < clip->getEnd())
@@ -33,6 +49,10 @@ public:
     }
 
 
+    /*
+        getClipsInRange(start, end):
+        - Find clips overlapping a timeline range
+    */
     std::vector<Clip*> getClipsInRange(
         const uint64_t start,
         const uint64_t end
@@ -51,6 +71,10 @@ public:
     }
 
 
+    /*
+        moveClip(clip, offset):
+        - Move a clip along the timeline and resolve overlaps
+    */
     bool moveClip(Clip* clip, const int64_t offset) override {
         if (!ownsClip(clip)) return false;
         uint64_t newStart = clip->getStart();
@@ -67,6 +91,10 @@ public:
     }
 
 
+    /*
+        resizeClipStart(clip, amount):
+        - Trim or extend the start of a clip
+    */
     bool resizeClipStart(Clip* clip, const int64_t amount) override {
         if (!ownsClip(clip)) return false;
         if (amount > 0) {
@@ -96,6 +124,10 @@ public:
     }
 
 
+    /*
+        resizeClipEnd(clip, amount):
+        - Trim or extend the end of a clip
+    */
     bool resizeClipEnd(Clip* clip, const int64_t amount) override {
         if (!ownsClip(clip)) return false;
         uint64_t newEnd = clip->getEnd();
@@ -114,6 +146,11 @@ public:
         return true;
     }
 
+
+    /*
+        render(playhead, frameCount):
+        - Render the clips into the track's buffer with gain and pan
+    */
     void render(const uint64_t playhead, uint64_t frameCount) override {
         std::fill_n(m_buffer.begin(), frameCount, SampleFrame{});
 
@@ -150,9 +187,7 @@ private:
 
     /*
         resizeClipStartTo(clip, newStart):
-        - adjusts the source offset with the start while preserving the end
-        - caller validates newStart against the clip and source bounds
-        - does not resolve overlaps
+        - Adjust the clip start and source offset while preserving its end
     */
     void resizeClipStartTo(AudioClip* clip, const uint64_t newStart) {
         const uint64_t prevStart = clip->getStart();
@@ -168,6 +203,10 @@ private:
     }
 
 
+    /*
+        overwriteIfOverlap(clip):
+        - Trim, split, or delete other clips overlapped by this clip
+    */
     void overwriteIfOverlap(const AudioClip* clip) {
         auto clips = getClipsInRange(clip->getStart(), clip->getEnd());
 

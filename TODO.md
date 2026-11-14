@@ -17,11 +17,11 @@ Goal: the UI only ever holds IDs, and every edit goes through the engine.
 
 ## Engine issues to come back to
 
-- [ ] `stop()` writes the playhead from the main thread; a stop that lands mid-callback gets overwritten. Use a seek request the audio thread applies
-- [ ] `configureDevice()` result is ignored; the destructor uninitialises a device that may never have been initialised
+- [ ] Finish the pending seek: synchronize `m_pendingSeek` and `m_virtualCursor` across threads, and consume requests without losing a concurrent request
+- [ ] `init()` must return false on configuration failure and true on success; track device initialization for lifecycle/error handling
 - [ ] Start the device last in the constructor, after the master track exists
-- [ ] Track and clip lists aren't protected from the audio thread; edits during playback are a data race
-- [ ] Master track does nothing yet (its buffer is never rendered into)
+- [ ] Implement a thread-safe `pendingEdits` queue alongside the ID-based API. Commands need an operation plus IDs/arguments; apply edits at a safe processing boundary. Include track/clip edits and parameter changes. Avoid allocation/deallocation or blocking work in the audio callback
+- [ ] Implement master routing: clear the master's buffer, render each track into its own buffer, sum those buffers into the master's buffer, process the master's effects and gain/pan, then mix its finished buffer into the output. The master has no source clips. Decide later whether it needs its own `render()` override or a separate processing function; processing must not clear the already mixed audio
 - [ ] Solo flag exists on tracks but the engine doesn't apply it
 
 ## Later
