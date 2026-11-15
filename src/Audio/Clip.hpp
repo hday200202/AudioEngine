@@ -3,6 +3,11 @@
 #include <cstdint>
 #include <algorithm>
 
+struct ClipID {
+    uint32_t index = UINT32_MAX;
+    uint32_t generation = 0;
+};
+
 enum class ClipType { AUDIO, MIDI };
 
 class Clip {
@@ -19,11 +24,9 @@ public:
     float           getGain()   const   { return m_gain; }
     float           getPan()    const   { return m_pan; }
 
-    /* clamped [0, 2] */
-    void            setGain(const float gain)  { m_gain = std::clamp(gain, 0.f, 2.f); }
+    void            setGain(const float gain);
 
-    /* clamped [-1, 1] */
-    void            setPan(const float pan)    { m_pan = std::clamp(pan, -1.f, 1.f); }
+    void            setPan(const float pan);
 
 protected:
     uint64_t        m_start     = 0;            // start of clip in timeline
@@ -33,7 +36,7 @@ protected:
     float           m_gain      = 1.f;
     float           m_pan       = 0.f;          // centered
 
-    void            setStart(const uint64_t start)     { int64_t movedAmount = start - m_start; m_start = start; m_end += movedAmount; }
+    void            setStart(const uint64_t start);
     virtual void    setOffset(const uint64_t offset)    = 0;
     void            setEnd(const uint64_t end)         { m_end = end; }
 };

@@ -1,14 +1,23 @@
 #pragma once
 
 #include <atomic>
+#include <deque>
+#include <utility>
+#include <string>
+#include <variant>
+#include <tuple>
 
 #include <miniaudio.h>
 
 #include "AudioSource.hpp"
 #include "Track.hpp"
 #include "AudioTrack.hpp"
+#include "Edits.hpp"
 
+#define INVALID_ID UINT32_MAX;
+#define MAX_EDITS 1024
 
+class AudioEngine;
 
 /*
     SampleRate:
@@ -21,8 +30,6 @@ enum class SampleRate : uint32_t {
     SR96000 = ma_standard_sample_rate_96000,
 };
 
-
-
 /*
     AEConfig:
     - A struct containing sampleRate and bufferSize for configuring the 
@@ -32,7 +39,6 @@ struct AEConfig {
     SampleRate sampleRate = SampleRate::SR48000;
     uint64_t bufferSize = 512;
 };
-
 
 
 /*
@@ -48,88 +54,35 @@ public:
     AudioEngine(const AudioEngine&&) = delete;
     AudioEngine operator=(const AudioEngine&) = delete;
 
+    AudioEngine(const AEConfig& cfg);
+    ~AudioEngine();
 
-    /*
-        AudioEngine(cfg):
-        - Instantiate an AudioEngine
-        - Initializes the engine and miniaudio with a config
-    */
-    AudioEngine(const AEConfig& cfg) {
-        if (!init(cfg)) {
-            std::cerr 
-                << __func__ 
-                << ": Could not initialize audio engine" 
-                << 
-            std::endl;
-        }
-    }
-
-
-    /*
-        ~AudioEngin():
-        - Uninitializes miniaudio
-        - Safely free's all tracks
-    */
-    ~AudioEngine() {
-        ma_device_uninit(&m_device);
-        for (auto* track : m_tracks) delete track;
-        m_tracks.clear();
-        delete m_masterTrack;
-        m_masterTrack = nullptr;
-    }
-
-
-    /*
-        init(cfg):
-        - Initialize the engine and miniaudio with a config
-    */
-    bool init(const AEConfig& cfg) {
-        m_cfg = cfg;
-        AudioSource::setSampleRate(static_cast<uint32_t>(m_cfg.sampleRate));
-
-        m_masterTrack = new AudioTrack();
-        m_masterTrack->prepareBuffer(m_cfg.bufferSize);
-
-        if (!configureDevice()) {
-            std::cerr 
-                << __func__ 
-                << ": Could not configure audio device" 
-                << 
-            std::endl;
-            return false;
-        }
-
-        return true;
-    }
+    bool init(const AEConfig& cfg);
 
     void play() { m_playing = true;}
     void pause() { m_playing = false; }
     void stop() { m_playing = false; m_pendingSeek = true; }
 
+    void setVirtualCursor(const uint64_t position);
 
-    /*
-        addTrack(type):
-        - Add an AudioTrack or MIDITrack to the engine
-    */
-    Track* addTrack(const TrackType type) {
-        if (type == TrackType::AUDIO) {
-            AudioTrack* newTrack = new AudioTrack();
-            newTrack->prepareBuffer(m_cfg.bufferSize);
-            m_tracks.push_back(newTrack);
-            return newTrack;
-        }
+    AudioSourceID loadAudioSource(const std::string& path);
+    void unloadAudioSource(const AudioSourceID id);
 
-        return nullptr;
-    }
+    // Track lifetime
+    TrackID addTrack(const TrackType type);
+    void removeTrack(const TrackID id);
+    
+    // Clip lifetime
+    ClipID addAudioClip(
+        TrackID track,
+        AudioSourceID source,
+        uint64_t start  = 0,
+        uint64_t offset = 0,
+        uint64_t end    = 0
+    );
 
+    void removeClip(ClipID id);
 
-    /*
-        setVirtualCursor(position):
-        - Set the virtual cursor for the playhead to seek to
-        - Playhead seeks to virtual cursor on stop()
-    */
-    void setVirtualCursor(const uint64_t position) 
-    { m_virtualCursor = position; }
 
 private:
     std::atomic<uint64_t>   m_playhead          = 0;
@@ -137,64 +90,47 @@ private:
     std::atomic<bool>       m_pendingSeek       = false;
     std::atomic<bool>       m_playing           = false;
 
-    std::vector<Track*>     m_tracks;
+    std::vector<std::pair<TrackID, Track*>>     m_tracks;
+    std::deque<uint32_t>    m_freeTrackIndices;
+
+    std::vector<std::pair<AudioSourceID, AudioSource*>> m_audioSources;
+    std::deque<uint32_t>    m_freeAudioSourceIndices;
+
+    std::vector<std::tuple<ClipID, TrackID, Clip*>>     m_clips;
+    std::deque<uint32_t>    m_freeClipIndices;
+
+    Edit                    m_editQueue[MAX_EDITS];
+    std::atomic<uint32_t>   m_editRead          = 0;
+    std::atomic<uint32_t>   m_editWrite         = 0;
+
     AudioTrack*             m_masterTrack       = nullptr;
 
     ma_device               m_device;
     AEConfig                m_cfg;
 
+    bool configureDevice();
+    static void dataCallback(ma_device* device, void* output, const void* input, ma_uint32 frameCount);
+    void process(SampleFrame* output, const uint32_t bufferSize);
 
-    /*
-        configureDevice():
-        - Configure and start the miniaudio playback device
-    */
-    bool configureDevice() {
-        ma_device_config config     = ma_device_config_init(ma_device_type_playback);
-        config.playback.format      = ma_format_f32;
-        config.playback.channels    = 2;
-        config.sampleRate           = static_cast<uint32_t>(m_cfg.sampleRate);
-        config.periodSizeInFrames   = static_cast<uint32_t>(m_cfg.bufferSize);
-        config.dataCallback         = dataCallback;
-        config.pUserData            = this;
+    bool submitEdit(const Edit& edit);
+    void applyEdits();
 
-        if (ma_device_init(nullptr, &config, &m_device) != MA_SUCCESS) return false;
-        if (ma_device_start(&m_device) != MA_SUCCESS) return false;
-        return true;
-    }
+    Clip* findClip(ClipID id);
+    const Clip* findClip(ClipID id) const;
 
+    Track* findTrack(TrackID id);
+    const Track* findTrack(TrackID id) const;
 
-    /*
-        dataCallback(device, output, input, frameCount):
-        - Forward miniaudio's audio requests to the engine
-    */
-    static void dataCallback(ma_device* device, void* output, const void* input, ma_uint32 frameCount) {
-        (void)input;
-        auto* engine = static_cast<AudioEngine*>(device->pUserData);
-        engine->process(static_cast<SampleFrame*>(output), frameCount);
-    }
+    void overwriteIfOverlap(ClipID id);
 
+    ClipID createAudioClip(
+        TrackID track,
+        AudioSourceID source,
+        uint64_t start  = 0,
+        uint64_t offset = 0,
+        uint64_t end    = 0
+    );
 
-    /*
-        process(output, bufferSize):
-        - Render and mix a block of audio while managing the playhead
-    */
-    void process(SampleFrame* output, const uint32_t bufferSize) {
-        if (m_pendingSeek.exchange(false)) {
-            m_playhead = m_virtualCursor.load();
-            m_pendingSeek = false;
-        }
-
-        if (!m_playing) return;
-
-        uint64_t playhead = m_playhead;
-        SampleBuffer buffer = { output, bufferSize, playhead };
-
-        for (auto* track : m_tracks) {
-            track->render(playhead, bufferSize);
-            track->mixInto(buffer);
-        }
-
-        m_masterTrack->mixInto(buffer);
-        m_playhead = playhead + bufferSize;
-    }
+    friend class TrackHandle;
+    friend class ClipHandle;
 };

@@ -7,6 +7,11 @@
 #include "Clip.hpp"
 #include "Samples.hpp"
 
+struct TrackID {
+    uint32_t index = UINT32_MAX;
+    uint32_t generation = 0;
+};
+
 enum class TrackType { AUDIO, MIDI };
 
 class Track {
@@ -41,34 +46,8 @@ public:
     const std::string& getName() const { return m_name; }
     void setName(const std::string& name) { m_name = name; }
 
-    
-    /*
-        prepareBuffer(maxFrameCount):
-        - Size the track buffer before audio processing begins
-    */
-    void prepareBuffer(const uint64_t maxFrameCount) {
-        m_buffer.resize(maxFrameCount);
-    }
-
-
-    /*
-        mixInto(buffer):
-        - Add the rendered audio to a destination buffer unless muted
-    */
-    void mixInto(const SampleBuffer& buffer) {
-        if (isMuted()) return;
-
-        for (uint64_t i = 0; i < buffer.size; ++i) {
-            buffer.samples[i].left += m_buffer[i].left;
-            buffer.samples[i].right += m_buffer[i].right;
-        }
-    }
-
-
-    /*
-        render(playhead, frameCount):
-        - Fill the track's buffer for a block at the playhead
-    */
+    void prepareBuffer(const uint64_t maxFrameCount);
+    void mixInto(const SampleBuffer& buffer);
     virtual void render(const uint64_t playhead, uint64_t frameCount) = 0;
 
     virtual TrackType getType() const = 0;
