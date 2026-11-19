@@ -16,6 +16,15 @@ esac
 root="$(cd "$(dirname "$0")" && pwd)"
 build_dir="$root/build/$mode"
 
+# Under Git Bash / MSYS2, $root is a POSIX path like /c/Users/... . MSYS only
+# converts arguments that start with a path, so the one inside the generator
+# expression below would reach CMake unconverted and be read as C:\c\Users\... .
+# Convert it to a Windows path (C:/Users/...) first when cygpath is available.
+bin_dir="$root/bin"
+if command -v cygpath >/dev/null 2>&1; then
+    bin_dir="$(cygpath -m "$bin_dir")"
+fi
+
 # Keep the generator of an existing build directory. Windows can use this
 # script through Git Bash or MSYS2; CMake otherwise chooses its native default.
 set --
@@ -34,10 +43,10 @@ fi
 
 if cmake -S "$root" -B "$build_dir" "$@" \
         -DCMAKE_BUILD_TYPE="$build_type" \
-        '-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$<1:'"$root/bin"'>' \
+        '-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$<1:'"$bin_dir"'>' \
     && cmake --build "$build_dir" --config "$build_type" --parallel
 then
-    echo "${green}Built $build_type -> $root/bin${reset}"
+    echo "${green}Built $build_type -> $bin_dir${reset}"
 else
     echo "${red}Build failed ($build_type)${reset}" >&2
     exit 1

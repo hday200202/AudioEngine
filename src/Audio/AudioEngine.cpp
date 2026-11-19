@@ -342,10 +342,10 @@ void AudioEngine::applyEdits() {
             using Command = std::decay_t<decltype(command)>;
 
             if constexpr (
-                std::is_same_v<Command, SetTrackGain> ||
-                std::is_same_v<Command, SetTrackPan> ||
-                std::is_same_v<Command, SetTrackMute> ||
-                std::is_same_v<Command, SetTrackSolo> ||
+                std::is_same_v<Command, SetTrackGain>   ||
+                std::is_same_v<Command, SetTrackPan>    ||
+                std::is_same_v<Command, SetTrackMute>   ||
+                std::is_same_v<Command, SetTrackSolo>   ||
                 std::is_same_v<Command, SetTrackName>
             ) {
                 Track* track = findTrack(command.track);
@@ -361,18 +361,18 @@ void AudioEngine::applyEdits() {
                     track->setSolo(command.solo);
                 else if constexpr (std::is_same_v<Command, SetTrackName>)
                     track->setName(command.name);
-                else if constexpr (
-                    std::is_same_v<Command, SetClipGain> ||
-                    std::is_same_v<Command, SetClipPan>
-                ) {
-                    Clip* clip = findClip(command.clip);
-                    if (!clip) return;
+            }
+            else if constexpr (
+                std::is_same_v<Command, SetClipGain> ||
+                std::is_same_v<Command, SetClipPan>
+            ) {
+                Clip* clip = findClip(command.clip);
+                if (!clip) return;
 
-                    if constexpr (std::is_same_v<Command, SetClipGain>)
-                        clip->setGain(command.gain);
-                    else
-                        clip->setPan(command.pan);
-                }
+                if constexpr (std::is_same_v<Command, SetClipGain>)
+                    clip->setGain(command.gain);
+                else
+                    clip->setPan(command.pan);
             }
         }, edit);
 
