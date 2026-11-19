@@ -219,12 +219,27 @@ AudioSourceID AudioEngine::loadAudioSource(const std::string& path) {
 
         pair.first.generation++;
         pair.second = new AudioSource(path);
+
+        if (!pair.second->isLoaded()) {
+            m_freeAudioSourceIndices.push_back(index);
+            delete pair.second;
+            pair.second = nullptr;
+            return {};
+        }
+
         return pair.first;
     }
 
     std::pair<AudioSourceID, AudioSource*> pair;
     pair.first = {static_cast<uint32_t>(m_audioSources.size()), 0};
     pair.second = new AudioSource(path);
+
+    if (!pair.second->isLoaded()) {
+        delete pair.second;
+        pair.second = nullptr;
+        return {};
+    }
+
     m_audioSources.push_back(pair);
     return pair.first;
 }

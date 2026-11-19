@@ -108,6 +108,8 @@ private:
     ma_device               m_device;
     AEConfig                m_cfg;
 
+    bool                    m_deviceInitialized = false;
+
     bool configureDevice();
     static void dataCallback(ma_device* device, void* output, const void* input, ma_uint32 frameCount);
     void process(SampleFrame* output, const uint32_t bufferSize);

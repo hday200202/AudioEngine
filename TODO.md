@@ -1,28 +1,43 @@
 # TODO
 
 Current state: a file plays end to end (AudioSource -> AudioClip -> AudioTrack -> AudioEngine -> miniaudio).
+Tracks, clips and sources are addressed by `{index, generation}` IDs, and overlapping clips overwrite (trim, delete or split).
 
-## Next: ID-based tracks and clips
+## Done
 
-Goal: the UI only ever holds IDs, and every edit goes through the engine.
+- [x] `TrackID`, `ClipID`, `AudioSourceID` as `{index, generation}` slot IDs; slots are reused and stale IDs are rejected
+- [x] Engine owns tracks, clips and sources; tracks only hold `AudioClip*`
+- [x] `addTrack` / `removeTrack`, `addAudioClip` / `removeClip`, `loadAudioSource` / `unloadAudioSource` take and return IDs
+- [x] Engine-level overwrite on add (`overwriteIfOverlap`)
+- [x] Seek request: `stop()` sets `m_pendingSeek`, the audio thread moves the playhead to the virtual cursor
+- [x] `init()` returns false on failure; device is configured and started last, after the master track exists
+- [x] Lock-free SPSC edit queue (`submitEdit` / `applyEdits`) with track gain/pan/mute/solo/name and clip gain/pan
 
-- [ ] Add `TrackID` and `ClipID` types (small structs wrapping a `uint64_t`, so they can't be mixed up)
-- [ ] IDs come from an incrementing counter and are never reused
-- [ ] Engine keeps an ID -> pointer lookup; tracks still own their clips
-- [ ] `addTrack` returns a `TrackID` instead of a `Track*`
-- [ ] Engine methods for clips, all taking IDs: add, remove, move, resize start, resize end, set gain, set pan
-- [ ] Engine getters for the UI: clip at position, clips in range, clip start/end/offset
-- [ ] Tracks report which clips an edit created (split) or deleted (overwrite), so the engine can update its ID table
-- [ ] Stop handing out `Track*` / `Clip*` outside the engine
+## Edit queue
 
-## Engine issues to come back to
+- [ ] Call `applyEdits()` from `process()` (currently nothing applies queued edits)
+- [ ] Handle `MoveClip`, `MoveClipToTrack`, `ResizeClipStart`, `ResizeClipEnd` (currently dropped silently)
+- [ ] Add `else static_assert(always_false<Command>)` to the visitor so unhandled commands fail to compile
+- [ ] Decide where structural edits run. Move/resize can trigger the overwrite, which creates and deletes clips, so it can't run on the audio thread. Option: parameters through the queue, structural edits on the main thread plus an atomic swap of a read-only render list
+- [ ] Take `SetTrackName` out of the queue (`std::string` allocates; the audio thread never reads names)
+- [ ] Editing while playing races with `process()`; `pause()` doesn't wait for a callback already in progress
 
-- [ ] Finish the pending seek: synchronize `m_pendingSeek` and `m_virtualCursor` across threads, and consume requests without losing a concurrent request
-- [ ] `init()` must return false on configuration failure and true on success; track device initialization for lifecycle/error handling
-- [ ] Start the device last in the constructor, after the master track exists
-- [ ] Implement a thread-safe `pendingEdits` queue alongside the ID-based API. Commands need an operation plus IDs/arguments; apply edits at a safe processing boundary. Include track/clip edits and parameter changes. Avoid allocation/deallocation or blocking work in the audio callback
-- [ ] Implement master routing: clear the master's buffer, render each track into its own buffer, sum those buffers into the master's buffer, process the master's effects and gain/pan, then mix its finished buffer into the output. The master has no source clips. Decide later whether it needs its own `render()` override or a separate processing function; processing must not clear the already mixed audio
-- [ ] Solo flag exists on tracks but the engine doesn't apply it
+## Handles
+
+- [ ] Give the engine a way to hand out `TrackHandle` / `ClipHandle` (constructors are private and nothing creates them)
+- [ ] Implement the handle getters (all return 0 right now)
+
+## Engine fixes
+
+- [x] `loadAudioSource` returns a valid ID for a file that fails to decode: check `isLoaded()`, delete it and return `{}`
+- [ ] Destructor calls `ma_device_uninit` even if device init failed; track whether the device was initialised
+- [ ] `unloadAudioSource` refuses silently when a clip still uses the source; return a bool
+- [ ] Replace `#define INVALID_ID UINT32_MAX;` (trailing semicolon, unused) with a `constexpr`
+
+## Mixing
+
+- [ ] Master routing: render each track into its own buffer, sum into the master's buffer, apply the master's gain/pan (and later effects), then write to the output. The master has no clips; processing must not clear the mixed audio
+- [ ] Apply solo: if any track is soloed, mix only soloed tracks
 
 ## Later
 
