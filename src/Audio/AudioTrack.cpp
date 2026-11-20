@@ -6,7 +6,7 @@
     - Add an audio clip and overwrite any overlapping clips
 */
 bool AudioTrack::addClip(Clip* clip) {
-    if (clip->getType() != ClipType::AUDIO) return false;
+    if (clip->getType() != MediaType::AUDIO) return false;
     if (ownsClip(clip)) return false;
     m_clips.push_back(static_cast<AudioClip*>(clip));
     // overwriteIfOverlap(static_cast<AudioClip*>(clip));

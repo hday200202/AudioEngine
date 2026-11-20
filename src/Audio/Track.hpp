@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <vector>
 #include <string>
+#include <atomic>
 
 #include "Clip.hpp"
 #include "Samples.hpp"
@@ -11,8 +12,6 @@ struct TrackID {
     uint32_t index = UINT32_MAX;
     uint32_t generation = 0;
 };
-
-enum class TrackType { AUDIO, MIDI };
 
 class Track {
 public:
@@ -50,16 +49,16 @@ public:
     void mixInto(const SampleBuffer& buffer);
     virtual void render(const uint64_t playhead, uint64_t frameCount) = 0;
 
-    virtual TrackType getType() const = 0;
+    virtual MediaType getType() const = 0;
 
 protected:
     std::vector<SampleFrame> m_buffer;
 
 private:
-    float m_gain = 1.f;
-    float m_pan = 0.f;
-    bool m_mute = false;
-    bool m_solo = false;
+    std::atomic<float>  m_gain  = 1.f;
+    std::atomic<float>  m_pan   = 0.f;
+    std::atomic<bool>   m_mute  = false;
+    std::atomic<bool>   m_solo  = false;
 
     std::string m_name = "";
 };

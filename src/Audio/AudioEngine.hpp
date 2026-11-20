@@ -4,20 +4,40 @@
 #include <deque>
 #include <utility>
 #include <string>
-#include <variant>
-#include <tuple>
+#include <mutex>
+#include <vector>
 
 #include <miniaudio.h>
 
 #include "AudioSource.hpp"
 #include "Track.hpp"
 #include "AudioTrack.hpp"
-#include "Edits.hpp"
 
 #define INVALID_ID UINT32_MAX;
-#define MAX_EDITS 1024
+
+/*
+    Invalid getter values:
+    - Returned by engine getters when the ID is stale
+    - Each is outside the range the setters allow
+*/
+inline constexpr float      INVALID_GAIN        = -1.f;         // gain is [0, 2]
+inline constexpr float      INVALID_PAN         = -2.f;         // pan is [-1, 1]
+inline constexpr uint64_t   INVALID_POSITION    = UINT64_MAX;   // start, end, offset
 
 class AudioEngine;
+
+/*
+    ClipEntry:
+    - One slot in the engine's clip table
+    - track and source are the IDs the clip currently belongs to
+    - source is {} for non-audio clips; clip is nullptr while the slot is free
+*/
+struct ClipEntry {
+    ClipID          id;
+    TrackID         track;
+    AudioSourceID   source;
+    Clip*           clip = nullptr;
+};
 
 /*
     SampleRate:
@@ -69,7 +89,7 @@ public:
     void unloadAudioSource(const AudioSourceID id);
 
     // Track lifetime
-    TrackID addTrack(const TrackType type);
+    TrackID addTrack(const MediaType type);
     void removeTrack(const TrackID id);
     
     // Clip lifetime
@@ -82,6 +102,42 @@ public:
     );
 
     void removeClip(ClipID id);
+
+    void moveClip(ClipID id, int64_t amount);
+    void resizeClipStart(ClipID id, int64_t amount);
+    void resizeClipEnd(ClipID id, int64_t amount);
+    void moveClipToTrack(ClipID id, TrackID track);
+
+    // Track parameters
+    bool setTrackGain(TrackID id, float gain);
+    bool setTrackPan(TrackID id, float pan);
+    bool setTrackMute(TrackID id, bool mute);
+    bool setTrackSolo(TrackID id, bool solo);
+    bool setTrackName(TrackID id, const std::string& name);
+
+    float        getTrackGain(TrackID id) const;
+    float        getTrackPan(TrackID id) const;
+    bool         isTrackMuted(TrackID id) const;
+    bool         isTrackSoloed(TrackID id) const;
+    std::string  getTrackName(TrackID id) const;
+
+    // Clip parameters
+    bool setClipGain(ClipID id, float gain);
+    bool setClipPan(ClipID id, float pan);
+
+    float        getClipGain(ClipID id) const;
+    float        getClipPan(ClipID id) const;
+
+    // Queries
+    uint64_t     getClipStart(ClipID id) const;
+    uint64_t     getClipEnd(ClipID id) const;
+    uint64_t     getClipOffset(ClipID id) const;
+    TrackID      getClipTrack(ClipID id) const;
+    AudioSourceID getClipSource(ClipID id) const;
+
+    ClipID                      getClipAt(TrackID track, uint64_t position) const;
+    std::vector<ClipID>         getClipsInRange(TrackID track, uint64_t start, uint64_t end) const;
+    std::vector<TrackID>        getTracks() const;
 
 
 private:
@@ -96,12 +152,8 @@ private:
     std::vector<std::pair<AudioSourceID, AudioSource*>> m_audioSources;
     std::deque<uint32_t>    m_freeAudioSourceIndices;
 
-    std::vector<std::tuple<ClipID, TrackID, Clip*>>     m_clips;
+    std::vector<ClipEntry>  m_clips;
     std::deque<uint32_t>    m_freeClipIndices;
-
-    Edit                    m_editQueue[MAX_EDITS];
-    std::atomic<uint32_t>   m_editRead          = 0;
-    std::atomic<uint32_t>   m_editWrite         = 0;
 
     AudioTrack*             m_masterTrack       = nullptr;
 
@@ -110,12 +162,11 @@ private:
 
     bool                    m_deviceInitialized = false;
 
+    std::mutex              m_mutex;
+
     bool configureDevice();
     static void dataCallback(ma_device* device, void* output, const void* input, ma_uint32 frameCount);
     void process(SampleFrame* output, const uint32_t bufferSize);
-
-    bool submitEdit(const Edit& edit);
-    void applyEdits();
 
     Clip* findClip(ClipID id);
     const Clip* findClip(ClipID id) const;
@@ -125,6 +176,8 @@ private:
 
     void overwriteIfOverlap(ClipID id);
 
+    void removeClipImpl(ClipID id);
+
     ClipID createAudioClip(
         TrackID track,
         AudioSourceID source,
@@ -132,7 +185,4 @@ private:
         uint64_t offset = 0,
         uint64_t end    = 0
     );
-
-    friend class TrackHandle;
-    friend class ClipHandle;
 };

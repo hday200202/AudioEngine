@@ -11,26 +11,34 @@ Tracks, clips and sources are addressed by `{index, generation}` IDs, and overla
 - [x] Engine-level overwrite on add (`overwriteIfOverlap`)
 - [x] Seek request: `stop()` sets `m_pendingSeek`, the audio thread moves the playhead to the virtual cursor
 - [x] `init()` returns false on failure; device is configured and started last, after the master track exists
-- [x] Lock-free SPSC edit queue (`submitEdit` / `applyEdits`) with track gain/pan/mute/solo/name and clip gain/pan
 
-## Edit queue
+## Threading (replaces the edit queue)
 
-- [ ] Call `applyEdits()` from `process()` (currently nothing applies queued edits)
-- [ ] Handle `MoveClip`, `MoveClipToTrack`, `ResizeClipStart`, `ResizeClipEnd` (currently dropped silently)
-- [ ] Add `else static_assert(always_false<Command>)` to the visitor so unhandled commands fail to compile
-- [ ] Decide where structural edits run. Move/resize can trigger the overwrite, which creates and deletes clips, so it can't run on the audio thread. Option: parameters through the queue, structural edits on the main thread plus an atomic swap of a read-only render list
-- [ ] Take `SetTrackName` out of the queue (`std::string` allocates; the audio thread never reads names)
-- [ ] Editing while playing races with `process()`; `pause()` doesn't wait for a callback already in progress
+- [x] Remove the edit queue: `Edits.hpp` / `Edits.cpp`, `submitEdit`, `applyEdits`, the ring buffer
+- [x] Make track and clip gain/pan/mute/solo `std::atomic`, set and read directly from any thread
+- [x] Add a `std::mutex` to the engine; structural methods lock it, and internal callers use `removeClipImpl` so nothing locks twice
+- [x] `process()` uses `try_to_lock`; if the lock is taken, return (silent block) and don't advance the playhead
+- [x] Engine methods taking IDs for move, move to track, resize start/end, and parameter setters/getters
+- [x] Getters return invalid values for stale IDs (`INVALID_GAIN`, `INVALID_PAN`, `INVALID_POSITION`, `{}`); mute/solo return false
+- [x] `ClipEntry` table stores each clip's track and source IDs; `Clip::getID()` maps track results back to IDs
+- [ ] Later, if skipped blocks are audible: replace the mutex with a swap of a read-only render list (public API unchanged)
 
-## Handles
+## Track order
 
-- [ ] Give the engine a way to hand out `TrackHandle` / `ClipHandle` (constructors are private and nothing creates them)
-- [ ] Implement the handle getters (all return 0 right now)
+- [ ] Keep display order separate from slot indices (e.g. `std::vector<TrackID> m_trackOrder`); position = index in that list
+- [ ] `addTrack` appends, `removeTrack` erases, a new `moveTrack` reorders it (IDs never change)
+- [ ] `getTracks()` returns tracks in display order
+
+## Edit log (later)
+
+- [ ] Engine records one entry per public call, including every clip it trimmed, deleted or split (one entry = one undo step)
+- [ ] Undo/redo from the log
+- [ ] Decide how undo restores deleted clips: same slot and ID from a snapshot, or new IDs remapped in the history
 
 ## Engine fixes
 
 - [x] `loadAudioSource` returns a valid ID for a file that fails to decode: check `isLoaded()`, delete it and return `{}`
-- [ ] Destructor calls `ma_device_uninit` even if device init failed; track whether the device was initialised
+- [ ] Destructor calls `ma_device_uninit` even if device init failed (`m_deviceInitialized` exists but isn't set or checked yet)
 - [ ] `unloadAudioSource` refuses silently when a clip still uses the source; return a bool
 - [ ] Replace `#define INVALID_ID UINT32_MAX;` (trailing semicolon, unused) with a `constexpr`
 
@@ -41,6 +49,7 @@ Tracks, clips and sources are addressed by `{index, generation}` IDs, and overla
 
 ## Later
 
+- [ ] Default track names when none is given: the audio source's name, or "Audio/MIDI Track #" (decide where the number comes from)
 - [ ] MIDI clips and tracks (the track owns the instrument)
 - [ ] Effects on tracks and the master
 - [ ] Automation envelopes per track

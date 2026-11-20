@@ -35,7 +35,7 @@ public:
 
     uint64_t getRemainingSamples(const uint64_t playhead) const;
 
-    ClipType getType() const override { return ClipType::AUDIO; }
+    MediaType getType() const override { return MediaType::AUDIO; }
 
 private:
     AudioSource*    m_source    = nullptr;

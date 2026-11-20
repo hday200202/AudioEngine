@@ -29,7 +29,7 @@ public:
 
     void render(const uint64_t playhead, uint64_t frameCount) override;
 
-    TrackType getType() const override { return TrackType::AUDIO; }
+    MediaType getType() const override { return MediaType::AUDIO; }
 
 private:
     std::vector<AudioClip*> m_clips;
