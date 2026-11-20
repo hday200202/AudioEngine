@@ -14,7 +14,9 @@ struct AudioSourceID {
 
 /*
     AudioSource:
-    - A window into audio data in memory
+    - Decoded audio held in memory as stereo frames at the engine's sample
+      rate; clips point into it
+    - Loaded, owned and deleted by the engine
 */
 class AudioSource {
 public:

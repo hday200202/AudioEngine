@@ -15,9 +15,10 @@ struct SampleFrame {
 
 /*
     ClipSamples:
-    - A wrapper for a pointer into an audio source, and the remaining samples 
-      of this clip
-    - remaining will always be 0 when samples is nullptr
+    - What AudioClip::fetchSamples returns for one block
+    - samples = pointer into the source at the first frame to play
+    - count = how many frames to play (0 when there's nothing to play)
+    - bufferOffset = where in the block those frames start
 */
 struct ClipSamples { 
     const SampleFrame* samples = nullptr; 
@@ -29,11 +30,10 @@ struct ClipSamples {
 
 /*
     SampleBuffer:
-    - A wrapper for a pointer to a sample array, the size of the buffer, the 
-      playhead position, and the current engine sample rate
-    - A SampleBuffer gets passed down through each track's process function
-      in which each track handles writing its audio data to the samples
-      array
+    - A destination block: a frame array, its size in frames, and the
+      playhead at its first frame
+    - The engine wraps the device's output in one and passes it to each
+      track's mixInto
 */
 struct SampleBuffer { 
     SampleFrame* samples = nullptr; 

@@ -7,7 +7,10 @@
 
 /*
     AudioTrack:
-    - Owns and renders audio clips on the timeline
+    - Holds the audio clips placed on it and renders them
+    - Doesn't own the clips: the engine creates and deletes them
+    - Enforces placement rules on moves and resizes; the engine resolves
+      overlaps afterwards
 */
 class AudioTrack : public Track {
 public:

@@ -41,7 +41,7 @@ struct ClipEntry {
 
 /*
     SampleRate:
-    - A wrapper enum for some ofminiaudio's "ma_standard_sample_rate" values
+    - A wrapper enum for some of miniaudio's "ma_standard_sample_rate" values
     - Currently has SR44100, SR48000, SR96000
 */
 enum class SampleRate : uint32_t {
@@ -52,8 +52,9 @@ enum class SampleRate : uint32_t {
 
 /*
     AEConfig:
-    - A struct containing sampleRate and bufferSize for configuring the 
-      ma_device
+    - sampleRate = device rate; every AudioSource is decoded to it
+    - bufferSize = frames per audio callback; also the size of every
+      track's render buffer
 */
 struct AEConfig {
     SampleRate sampleRate = SampleRate::SR48000;
@@ -63,9 +64,13 @@ struct AEConfig {
 
 /*
     AudioEngine:
-    - Coordinator of miniaudio
-    - Owns a list of Tracks (Audio or MIDI) and acts as the public interface
-      into those tracks.
+    - Owns every track, clip and audio source; callers only ever hold IDs
+    - The public interface for all edits, including overwriting overlapping
+      clips
+    - Runs the miniaudio playback device and renders audio on its callback
+    - Threading: public methods are called from one main thread. Parameters
+      (gain, pan, mute, solo) are atomic; structural edits lock m_mutex,
+      which the audio thread only waits on briefly (see process())
 */
 class AudioEngine {
 public:
@@ -103,6 +108,7 @@ public:
 
     void removeClip(ClipID id);
 
+    // Clip edits (all overwrite overlapping clips)
     void moveClip(ClipID id, int64_t amount);
     void resizeClipStart(ClipID id, int64_t amount);
     void resizeClipEnd(ClipID id, int64_t amount);
@@ -141,11 +147,14 @@ public:
 
 
 private:
+    // Playback state, shared with the audio thread
     std::atomic<uint64_t>   m_playhead          = 0;
     std::atomic<uint64_t>   m_virtualCursor     = 0;
     std::atomic<bool>       m_pendingSeek       = false;
     std::atomic<bool>       m_playing           = false;
 
+    // Slot tables: a free slot has a null pointer and its index is in the
+    // free deque (pushed to the front, taken from the back: oldest reused first)
     std::vector<std::pair<TrackID, Track*>>     m_tracks;
     std::deque<uint32_t>    m_freeTrackIndices;
 
@@ -155,14 +164,14 @@ private:
     std::vector<ClipEntry>  m_clips;
     std::deque<uint32_t>    m_freeClipIndices;
 
-    AudioTrack*             m_masterTrack       = nullptr;
+    AudioTrack*             m_masterTrack       = nullptr;    // not routed yet
 
     ma_device               m_device;
     AEConfig                m_cfg;
 
     bool                    m_deviceInitialized = false;
 
-    std::mutex              m_mutex;
+    std::mutex              m_mutex;        // held by structural edits and by process()
 
     bool configureDevice();
     static void dataCallback(ma_device* device, void* output, const void* input, ma_uint32 frameCount);

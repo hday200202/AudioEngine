@@ -1,13 +1,14 @@
-// Engine tests followed by manual sword.wav playback.
+// Engine tests followed by the beat demo (see Demo/BeatDemo.hpp).
 //
 // Each section builds its own tracks and removes them at the end, so the
-// only thing left playing afterwards is the playback track.
+// engine is empty when the demo starts.
 
 #include <iostream>
 #include <string>
 #include <vector>
 
 #include "Audio/AudioEngine.hpp"
+#include "Demo/BeatDemo.hpp"
 
 static unsigned failures = 0;
 
@@ -431,7 +432,8 @@ static void playbackStressTest(AudioEngine& engine, AudioSourceID source) {
 
 
 int main() {
-    AudioEngine engine(AEConfig{});
+    const AEConfig config{};
+    AudioEngine engine(config);
 
     trackIDTests(engine);
 
@@ -455,13 +457,12 @@ int main() {
         return 1;
     }
 
-    const TrackID playbackTrack = engine.addTrack(MediaType::AUDIO);
-    engine.addAudioClip(playbackTrack, source);
+    std::cout << "All tests passed.\n";
 
-    std::cout << "All tests passed. Playing sword.wav from the start.\n"
-              << "Press Enter to quit.\n" << std::flush;
-    engine.play();
-    std::cin.get();
+    if (!runBeatDemo(engine, config.bufferSize)) {
+        std::cerr << "Beat demo failed to set up.\n";
+        return 1;
+    }
 
     // Destruction stops the device before deleting tracks, clips, and sources.
     return 0;

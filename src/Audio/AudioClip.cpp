@@ -22,6 +22,8 @@ AudioClip::AudioClip(
     - start = start of clip in timeline
     - offset = where this clip starts in the audio source
     - end = end of clip in timeline
+    - offset is clamped to the source's size
+    - end = 0 means "to the end of the source": start + size - offset
 */
 void AudioClip::setAudioSource(
     AudioSource& source,
@@ -37,8 +39,11 @@ void AudioClip::setAudioSource(
 
 
 /*
-    fetchSamples(playhead):
-    - playhead = where to start reading samples from
+    fetchSamples(playhead, bufferSize):
+    - Which part of the block [playhead, playhead + bufferSize) this clip
+      covers, as a pointer into the source, a frame count, and where in the
+      block those frames start
+    - Returns {} (count 0) if the clip has nothing to play in this block
 */
 const ClipSamples AudioClip::fetchSamples(const uint64_t playhead, const uint64_t bufferSize) const {
     const uint64_t readStart = std::max(playhead, m_start);

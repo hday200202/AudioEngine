@@ -3,13 +3,14 @@
 
 /*
     addClip(clip):
-    - Add an audio clip and overwrite any overlapping clips
+    - Attach an audio clip to this track
+    - Returns false if it isn't an audio clip or is already on this track
+    - Doesn't check overlaps; the engine overwrites afterwards
 */
 bool AudioTrack::addClip(Clip* clip) {
     if (clip->getType() != MediaType::AUDIO) return false;
     if (ownsClip(clip)) return false;
     m_clips.push_back(static_cast<AudioClip*>(clip));
-    // overwriteIfOverlap(static_cast<AudioClip*>(clip));
     return true;
 }
 
@@ -59,7 +60,9 @@ std::vector<Clip*> AudioTrack::getClipsInRange(
 
 /*
     moveClip(clip, offset):
-    - Move a clip along the timeline and resolve overlaps
+    - Shift a clip along the timeline by offset frames, keeping its length
+      and source offset
+    - Returns false if it would start before 0
 */
 bool AudioTrack::moveClip(Clip* clip, const int64_t offset) {
     if (!ownsClip(clip)) return false;
@@ -72,14 +75,16 @@ bool AudioTrack::moveClip(Clip* clip, const int64_t offset) {
     else newStart += uint64_t(offset);
 
     static_cast<AudioClip*>(clip)->setStart(newStart);
-    // overwriteIfOverlap(static_cast<const AudioClip*>(clip));
     return true;
 }
 
 
 /*
     resizeClipStart(clip, amount):
-    - Trim or extend the start of a clip
+    - Move a clip's start by amount frames (positive trims); the end stays
+      and the source offset moves with the start
+    - Returns false if it would leave no length, start before 0, or read
+      before the source's first frame
 */
 bool AudioTrack::resizeClipStart(Clip* clip, const int64_t amount) {
     if (!ownsClip(clip)) return false;
@@ -105,14 +110,15 @@ bool AudioTrack::resizeClipStart(Clip* clip, const int64_t amount) {
 
     resizeClipStartTo(static_cast<AudioClip*>(clip), newStart);
 
-    // overwriteIfOverlap(static_cast<const AudioClip*>(clip));
     return true;
 }
 
 
 /*
     resizeClipEnd(clip, amount):
-    - Trim or extend the end of a clip
+    - Move a clip's end by amount frames (negative trims)
+    - Returns false if trimming would leave no length; extending past the
+      end of the source is allowed (that part is silent)
 */
 bool AudioTrack::resizeClipEnd(Clip* clip, const int64_t amount) {
     if (!ownsClip(clip)) return false;
@@ -128,14 +134,19 @@ bool AudioTrack::resizeClipEnd(Clip* clip, const int64_t amount) {
     else newEnd += uint64_t(amount);
 
     static_cast<AudioClip*>(clip)->setEnd(newEnd);
-    // overwriteIfOverlap(static_cast<const AudioClip*>(clip));
     return true;
 }
 
 
 /*
     render(playhead, frameCount):
-    - Render the clips into the track's buffer with gain and pan
+    - Runs on the audio thread: zero the buffer, then add each clip's
+      samples for this block
+    - Gain = clip gain x track gain; pan is balance (panning one way only
+      turns the other channel down), applied for clip and track
+    - Fades: each clip fades in/out over its fade time at its edges. The
+      gain depends only on the frame's timeline position, so fades that
+      span block boundaries need no state
 */
 void AudioTrack::render(const uint64_t playhead, uint64_t frameCount) {
     std::fill_n(m_buffer.begin(), frameCount, SampleFrame{});
@@ -143,6 +154,18 @@ void AudioTrack::render(const uint64_t playhead, uint64_t frameCount) {
     for (auto* clip : m_clips) {
         auto fetched = clip->fetchSamples(playhead, frameCount);
         if (fetched.count == 0) continue;
+
+        // Fade lengths in frames, capped so the two fades fit in the clip
+        const uint64_t sampleRate = AudioSource::getSampleRate();
+        uint64_t fadeIn = uint64_t(clip->m_fadeInMS * sampleRate / 1000.f);
+        uint64_t fadeOut = uint64_t(clip->m_fadeOutMS * sampleRate / 1000.f);
+
+        const uint64_t length = clip->getEnd() - clip->getStart();
+        fadeIn = std::min(fadeIn, length / 2);
+        fadeOut = std::min(fadeOut, length / 2);
+
+        // Timeline position of the first fetched frame
+        const uint64_t first = playhead + fetched.bufferOffset;
 
         const float clipPan = clip->getPan();
         const float trackPan = getPan();
@@ -160,8 +183,17 @@ void AudioTrack::render(const uint64_t playhead, uint64_t frameCount) {
             auto& output = m_buffer[fetched.bufferOffset + i];
             const auto& input = fetched.samples[i];
 
-            output.left += input.left * leftGain;
-            output.right += input.right * rightGain;
+            uint64_t p = first + i;
+            float fade = 1.f;
+
+            if (p - clip->getStart() < fadeIn)
+                fade *= float(p - clip->getStart()) / fadeIn;
+
+            if (clip->getEnd() - p < fadeOut)
+                fade *= float(clip->getEnd() - p) / fadeOut;
+
+            output.left += input.left * leftGain * fade;
+            output.right += input.right * rightGain * fade;
         }
     }
 }
@@ -185,4 +217,8 @@ void AudioTrack::resizeClipStartTo(AudioClip* clip, const uint64_t newStart) {
 }
 
 
+/*
+    ownsClip(clip):
+    - Whether this clip is on this track
+*/
 bool AudioTrack::ownsClip(const Clip* clip) { return std::find(m_clips.begin(), m_clips.end(), clip) != m_clips.end(); }

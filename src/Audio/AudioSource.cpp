@@ -5,9 +5,11 @@
 
 
 /*
-    AudioSource(filePath, channels, sampleRate):
-    - instantiate an AudioSource with decoded audio data from a file
-    - optional sampleRate param, leave it to use the audio file's config
+    AudioSource(filePath):
+    - Decode a whole file to stereo f32 at the engine's sample rate (mono is
+      upmixed, other rates are resampled)
+    - On failure, prints an error and leaves the source empty with
+      isLoaded() == false
 */
 AudioSource::AudioSource(const std::string& filePath) {
     ma_decoder_config cfg;
@@ -52,8 +54,8 @@ AudioSource::AudioSource(const std::string& filePath) {
 
 
 /*
-    getData():
-    - retreive sample data starting at offset
+    getData(offset):
+    - Pointer to the frame at offset, or nullptr if offset is past the end
 */
 SampleFrame* AudioSource::getData(const uint64_t offset) {
     if (offset < getSize())
@@ -63,8 +65,8 @@ SampleFrame* AudioSource::getData(const uint64_t offset) {
 
 
 /*
-    getData(): const overload
-    - retreive sample data starting at offset
+    getData(offset): const overload
+    - Pointer to the frame at offset, or nullptr if offset is past the end
 */
 const SampleFrame* AudioSource::getData(const uint64_t offset) const {
     if (offset < getSize())

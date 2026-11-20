@@ -15,6 +15,14 @@ struct ClipID {
 */
 enum class MediaType { AUDIO, MIDI };
 
+/*
+    Clip:
+    - Abstract base for every clip type (AudioClip; MIDI later)
+    - A region of the timeline [start, end) reading its source from offset
+    - Positions change only through the clip's track (placement rules),
+      during structural edits under the engine lock
+    - Gain, pan and fade times are atomic, so they can change during playback
+*/
 class Clip {
 public:
     Clip() = default;
@@ -45,6 +53,10 @@ protected:
 
     ClipID                      m_id        = {};
 
+    // Fade lengths at the clip's edges, applied in AudioTrack::render
+    std::atomic<float>          m_fadeInMS  = 4.f;
+    std::atomic<float>          m_fadeOutMS = 4.f;
+
     void            setStart(const uint64_t start);
     virtual void    setOffset(const uint64_t offset)    = 0;
     void            setEnd(const uint64_t end)         { m_end = end; }
@@ -53,4 +65,5 @@ private:
     void            setID(const ClipID id)             { m_id = id; }
 
     friend class AudioEngine;
+    friend class Track;
 };

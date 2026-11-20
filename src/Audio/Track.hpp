@@ -13,6 +13,13 @@ struct TrackID {
     uint32_t generation = 0;
 };
 
+/*
+    Track:
+    - Abstract base for every track type (AudioTrack; MIDI later)
+    - Holds mixer parameters (atomic, so they can change during playback)
+      and its own render buffer
+    - Holds pointers to its clips but never owns or deletes them
+*/
 class Track {
 public:
     Track() = default;

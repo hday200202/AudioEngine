@@ -2,8 +2,13 @@
 
 #include <filesystem>
 #include <iostream>
+#include <chrono>
 
 namespace fs = std::filesystem;
+
+
+// How long the audio thread should wait for the mutex, in microseconds
+#define LOCK_WAIT 500
 
 
 /*
@@ -24,8 +29,9 @@ AudioEngine::AudioEngine(const AEConfig& cfg) {
 
 /*
     ~AudioEngine():
-    - Uninitializes miniaudio
-    - Free all owned tracks
+    - Uninitializes the device first; this waits for a running callback to
+      finish, so nothing is rendering while things are deleted
+    - Then frees all tracks, the master track, clips and sources
 */
 AudioEngine::~AudioEngine() {
     ma_device_uninit(&m_device);
@@ -45,7 +51,9 @@ AudioEngine::~AudioEngine() {
 
 /*
     init(cfg):
-    - Initialize the engine and miniaudio with a config
+    - Stores the config and sets the sample rate sources decode to
+    - Creates the master track, then configures and starts the device last
+    - Returns false if the device couldn't be configured or started
 */
 bool AudioEngine::init(const AEConfig& cfg) {
     m_cfg = cfg;
@@ -69,7 +77,10 @@ bool AudioEngine::init(const AEConfig& cfg) {
 
 /*
     addTrack(type):
-    - Add an AudioTrack or MIDITrack to the engine
+    - Add a track and return its ID; only MediaType::AUDIO for now, MIDI
+      returns an invalid ID
+    - Reuses a free slot (bumping its generation) or appends a new one
+    - Locks the mutex
 */
 TrackID AudioEngine::addTrack(const MediaType type) {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -99,6 +110,12 @@ TrackID AudioEngine::addTrack(const MediaType type) {
 }
 
 
+/*
+    removeTrack(id):
+    - Remove a track and every clip on it
+    - Stale IDs are ignored
+    - Locks the mutex
+*/
 void AudioEngine::removeTrack(const TrackID id) {
     std::lock_guard<std::mutex> lock(m_mutex);
 
@@ -121,6 +138,14 @@ void AudioEngine::removeTrack(const TrackID id) {
 }
 
 
+/*
+    addAudioClip(track, source, start, offset, end):
+    - Create a clip on a track and overwrite any clips it overlaps
+    - end = 0 plays to the end of the source
+    - Returns an invalid ID if the track or source is stale, or the track
+      isn't an audio track
+    - Locks the mutex
+*/
 ClipID AudioEngine::addAudioClip(
     TrackID track,
     AudioSourceID source,
@@ -139,6 +164,14 @@ ClipID AudioEngine::addAudioClip(
 }
 
 
+/*
+    createAudioClip(track, source, start, offset, end):
+    - Body of addAudioClip without the lock or the overwrite
+    - Validates the track and source, fills a clip slot (recording the track
+      and source IDs in its ClipEntry), attaches the clip to the track and
+      gives the clip its ID
+    - Also used by overwriteIfOverlap to create the right piece of a split
+*/
 ClipID AudioEngine::createAudioClip(
     TrackID track,
     AudioSourceID source,
@@ -192,6 +225,11 @@ ClipID AudioEngine::createAudioClip(
 }
 
 
+/*
+    removeClip(id):
+    - Detach a clip from its track and delete it; stale IDs are ignored
+    - Locks the mutex
+*/
 void AudioEngine::removeClip(ClipID id) {
     std::lock_guard<std::mutex> lock(m_mutex);
     removeClipImpl(id);
@@ -310,6 +348,13 @@ void AudioEngine::moveClipToTrack(ClipID id, TrackID track) {
 }
 
 
+/*
+    loadAudioSource(path):
+    - Decode a file into a new source and return its ID
+    - Returns an invalid ID if the file doesn't exist or can't be decoded
+    - No lock: the audio thread never reads the source table, and decoding
+      is too slow to hold the lock for
+*/
 AudioSourceID AudioEngine::loadAudioSource(const std::string& path) {
     if (!fs::exists(path)) {
         std::cerr
@@ -355,6 +400,12 @@ AudioSourceID AudioEngine::loadAudioSource(const std::string& path) {
 }
 
 
+/*
+    unloadAudioSource(id):
+    - Delete a source and free its slot
+    - Does nothing if any clip still uses it (or the ID is stale)
+    - No lock: a source no clip uses can't be read by the audio thread
+*/
 void AudioEngine::unloadAudioSource(const AudioSourceID id) {
     if (
         id.index < m_audioSources.size()  &&
@@ -641,13 +692,20 @@ void AudioEngine::dataCallback(ma_device* device, void* output, const void* inpu
 
 /*
     process(output, bufferSize):
-    - Render and mix a block of audio while managing the playhead
+    - Runs on the audio thread for every block
+    - Applies a pending seek, renders each track into its buffer, mixes the
+      buffers into the output and advances the playhead
+    - output is miniaudio's buffer, already zeroed, so a block that returns
+      early plays silence
 */
 void AudioEngine::process(SampleFrame* output, const uint32_t bufferSize) {
-    // Audio Thread never waits, if it doesn't own the mutex, 
-    // this audio block is skipped.
-    std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock);
-    if (!lock.owns_lock()) return;
+    // Edits hold the mutex for microseconds, so spin on try_lock for a short,
+    // bounded time instead of skipping the block straight away. Never sleep
+    // or block here. If the deadline passes, skip this block (silence).
+    std::unique_lock<std::mutex> lock(m_mutex, std::defer_lock);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::microseconds(500);
+    while (!lock.try_lock())
+        if (std::chrono::steady_clock::now() > deadline) return;
 
     if (m_pendingSeek.exchange(false))
         m_playhead = m_virtualCursor.load();
@@ -668,6 +726,12 @@ void AudioEngine::process(SampleFrame* output, const uint32_t bufferSize) {
 }
 
 
+/*
+    findClip(id) / findTrack(id):
+    - Look up an object by ID
+    - Returns nullptr if the index is out of range, the generation doesn't
+      match (stale ID), or the slot is free
+*/
 Clip* AudioEngine::findClip(ClipID id) {
     if (id.index >= m_clips.size())
         return nullptr;
@@ -720,6 +784,19 @@ const Track* AudioEngine::findTrack(TrackID id) const {
 }
 
 
+/*
+    overwriteIfOverlap(id):
+    - Resolve every clip on the same track that overlaps this one, so clips
+      never overlap. For each other clip:
+        - inside this clip              -> removed
+        - covers only this clip's start -> its end is trimmed back
+        - covers only this clip's end   -> its start is trimmed forward
+          (offset moves with it)
+        - covers this whole clip        -> split: it keeps the left piece
+          and a new clip is created for the right piece
+    - Called after every add, move, resize and move to another track
+    - Caller must hold the lock
+*/
 void AudioEngine::overwriteIfOverlap(ClipID id) {
     Clip* clip = findClip(id);
     if (!clip) return;
@@ -750,6 +827,7 @@ void AudioEngine::overwriteIfOverlap(ClipID id) {
         Clip* otherClip = findClip(otherID);
         if (!otherClip) continue;
 
+        // Inside: remove it
         if (
             otherClip->getStart() >= clip->getStart() &&
             otherClip->getEnd() <= clip->getEnd()
@@ -758,6 +836,7 @@ void AudioEngine::overwriteIfOverlap(ClipID id) {
             continue;
         }
 
+        // Covers our start: trim its tail
         if (
             otherClip->getStart() < clip->getStart() &&
             otherClip->getEnd() <= clip->getEnd()
@@ -772,6 +851,7 @@ void AudioEngine::overwriteIfOverlap(ClipID id) {
             continue;
         }
 
+        // Covers our end: trim its head
         if (
             otherClip->getStart() >= clip->getStart() &&
             otherClip->getEnd() > clip->getEnd()
@@ -786,6 +866,8 @@ void AudioEngine::overwriteIfOverlap(ClipID id) {
             continue;
         }
 
+        // Covers us entirely: split it. Copy it as the right piece, trim the
+        // copy's head to our end, then trim the original's tail to our start.
         const AudioSourceID sourceID = m_clips[otherID.index].source;
 
         if (sourceID.index == UINT32_MAX)
