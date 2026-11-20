@@ -8,7 +8,7 @@ namespace fs = std::filesystem;
 
 
 // How long the audio thread should wait for the mutex, in microseconds
-#define LOCK_WAIT 500
+#define LOCK_WAIT 1000
 
 
 /*

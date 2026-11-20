@@ -1,4 +1,5 @@
 #include "AudioTrack.hpp"
+#include "Math.hpp"
 
 
 /*
@@ -187,10 +188,10 @@ void AudioTrack::render(const uint64_t playhead, uint64_t frameCount) {
             float fade = 1.f;
 
             if (p - clip->getStart() < fadeIn)
-                fade *= float(p - clip->getStart()) / fadeIn;
+                fade *= sCurve(float(p - clip->getStart()) / fadeIn);
 
             if (clip->getEnd() - p < fadeOut)
-                fade *= float(clip->getEnd() - p) / fadeOut;
+                fade *= sCurve(float(clip->getEnd() - p) / fadeOut);
 
             output.left += input.left * leftGain * fade;
             output.right += input.right * rightGain * fade;

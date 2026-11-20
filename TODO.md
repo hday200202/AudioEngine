@@ -48,14 +48,22 @@ Docs are in [docs/](docs/README.md); `main.cpp` runs 97 checks, then the beat de
 ## Mixing
 
 - [ ] Master routing: render each track into its own buffer, sum into the master's buffer, apply the master's gain/pan (and later effects), then write to the output. The master has no clips; processing must not clear the mixed audio
-- [ ] Apply solo: if any track is soloed, mix only soloed tracks
-- [ ] Ramp gain/pan/mute changes across a block instead of jumping (the only clicks left in the beat demo are its mute toggles)
-- [ ] Short fade on play/pause to avoid clicks (same ramp mechanism)
+- [ ] Parameter smoothing for track gain/pan/mute/solo (the only clicks left in the beat demo are its mute toggles):
+  - [ ] Smoother struct in `Math.hpp` (audio thread only): `current`, `target`, `step`, `remaining`; `setTarget(t, rampFrames)` and `next()`. Fixed-length linear ramp (~10 ms), so it spans blocks and doesn't depend on buffer size
+  - [ ] Fold everything into two values per track: `audible = !muted && (!anySoloed || soloed)`, `targetL = gain × audible × (1 − max(0, pan))`, `targetR = gain × audible × (1 + min(0, pan))`; one smoother each for L and R
+  - [ ] Move track gain/pan out of `AudioTrack::render` into `Track::mixInto` (render keeps clip gain/pan/fades), so every track type gets smoothing
+  - [ ] `mixInto(buffer, anySoloed)`: read the atomics once per block, `setTarget` when a target changes, multiply each frame by `L.next()` / `R.next()`; drop the `if (isMuted()) return;`
+  - [ ] `process()`: work out `anySoloed` once per block and pass it to every `mixInto` (this also implements solo)
+  - [ ] Snap the smoothers to their targets when a track is created, so it doesn't fade in from 0
+  - [ ] Optional: skip `render`/`mixInto` for a track whose smoothers have settled at 0 (only after the ramp finishes)
+- [ ] Same smoother per clip for clip gain/pan, if changing them during playback ever clicks
+- [ ] Short fade on play/pause: a smoother on the master output; on pause, keep rendering until it reaches 0, then stop
 
 ## Fades
 
 - [ ] Fade setters (clamped ≥ 0) through the engine, and public getters on `Clip`
-- [ ] Curve types (linear now; equal-power, exponential, S-curve)
+- [x] S-curve fades (`sCurve` smoothstep in `Math.hpp`)
+- [ ] More curve types (linear, equal-power, exponential) selectable per fade
 - [ ] Pass the sample rate to tracks with the buffer size (`prepare(maxFrames, sampleRate)`) instead of reading `AudioSource::getSampleRate()` in `render`
 
 ## Later
